@@ -6,6 +6,7 @@ import BookList from './components/BookList.jsx';
 import BookForm from './components/BookForm.jsx';
 import StatsPanel from './components/StatsPanel.jsx';
 import AuthorForm from './components/AuthorForm.jsx';
+import Pagination from './components/Pagination.jsx';
 
 const initialFilters = {
   q: '',
@@ -14,12 +15,15 @@ const initialFilters = {
   author: '',
   tag: '',
   sort: 'createdAt',
-  order: 'asc'
+  order: 'asc',
+  page: 1,
+  limit: 10
 };
 
 export default function App() {
   const[filters,setFilters]=useState(initialFilters);
   const[books,setBooks]=useState([]);
+  const [total, setTotal] = useState(0);
   const[loading,setLoading]=useState(true);
   const[loadError,setLoadError]=useState('');
   const[stats,setStats] =useState(null);
@@ -35,12 +39,30 @@ export default function App() {
   }
 
   useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setLoadError('');
-    api .fetchBooks(filters, controller.signal) .then((result) => { setBooks(result.data); setLoading(false); }) .catch((err) => { if (api.isAbortError(err)) return; setLoadError(err.message); setLoading(false);});
-    return () => controller.abort(); 
-  }, [filters, reloadCount]);
+  const controller = new AbortController();
+
+  setLoading(true);
+  setLoadError('');
+
+  api.fetchBooks(filters, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      const lastPage = Math.max(1,Math.ceil(result.total / filters.limit));
+      if (filters.page > lastPage) {
+        setFilters(previous => ({...previous,page: lastPage}));
+        return;
+      }
+
+      setBooks(result.data);
+      setTotal(result.total);
+      setLoading(false);
+    }).catch(err => {
+      if (api.isAbortError(err)) return;
+      setLoadError(err.message);
+      setLoading(false);
+    });
+
+  return () => controller.abort();
+}, [filters, reloadCount]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -129,6 +151,7 @@ export default function App() {
           </div>
         ) : (
            <BookList books={books} onEdit={setEditingBook} onDelete={handleDelete} onToggleRead={handleToggleRead} /> )}
+           {!loading && !loadError && ( <Pagination page={filters.page} limit={filters.limit} total={total} onChange={changes => setFilters(previous => ({ ...previous, ...changes })) } /> )}      
       </section>
     </div>
   );
