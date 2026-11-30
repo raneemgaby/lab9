@@ -3,6 +3,8 @@ import cors from 'cors';
 import {listBooks,findBook,createBook,replaceBook,removeBook}from './bookStore.js';
 import {parseId,parseListQuery,pickBookFields,validateBook,isPlainObject}from './validate.js';
 import mongoose from 'mongoose';
+import Author from './models/Author.js';
+import Book from './models/Book.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -11,6 +13,73 @@ const app = express();
 
 app.use(cors({origin: CLIENT_ORIGIN,exposedHeaders: ['X-Total-Count']}));
 app.use(express.json());
+
+function isValidObjectId(id) {
+  return mongoose.isObjectIdOrHexString(id);
+}
+function fail(status, message, details) {
+  const error = new Error(message);
+  error.status = status;
+  error.details = details;
+  throw error;
+}
+async function findAuthorById(id) {
+  if (!isValidObjectId(id)) {
+    fail(400, 'Invalid author ID');
+  }
+
+  const author = await Author.findById(id);
+
+  if (!author) {
+    fail(404, 'Author not found');
+  }
+
+  return author;
+}
+
+function pickAuthorFields(body) {
+  if (!isPlainObject(body)) {
+    fail(400, 'Request body must be a JSON object');
+  }
+  const fields = {};
+  for (const key of ['name', 'born']) {
+    if (Object.hasOwn(body, key)) {
+      fields[key] = body[key];
+    }
+  }
+  return fields;
+}
+
+app.get('/api/authors', async (req, res) => {
+  const authors = await Author.find().sort({ name: 1 });
+  res.json(authors);
+});
+app.get('/api/authors/:id', async (req, res) => {
+  const author = await findAuthorById(req.params.id);
+
+  res.json(author);
+});
+app.post('/api/authors', async (req, res) => {
+  const fields = pickAuthorFields(req.body);
+  const author = await Author.create(fields);
+  res.status(201).location(`/api/authors/${author.id}`).json(author);
+});
+app.patch('/api/authors/:id', async (req, res) => {
+  const author = await findAuthorById(req.params.id);
+  const fields = pickAuthorFields(req.body);
+  author.set(fields);
+  await author.save();
+  res.json(author);
+});
+app.delete('/api/authors/:id', async (req, res) => {
+  const author = await findAuthorById(req.params.id);
+  const hasBooks = await Book.exists({author: author._id});
+  if (hasBooks) {
+    fail(409, 'Cannot delete an author who still has books');
+  }
+  await author.deleteOne();
+  res.status(204).end();
+});
 
 function compareBooks(sort, order) {
   const direction = order === 'desc' ? -1 : 1;
@@ -138,20 +207,60 @@ app.use('/api', (req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  if (res.headersSent) return next(err);
+  if (res.headersSent) {
+    return next(err);
+  }
+
   if (err.type === 'entity.parse.failed') {
-    return res.status(400).json({ error: 'Request body is not valid JSON.' });
+    return res.status(400).json({
+      error: 'Request body is not valid JSON'
+    });
   }
-  if (err.type === 'entity.too.large') {
-    return res.status(413).json({ error: 'Request body is too large.' });
+
+  if (err.name === 'ValidationError') {
+    const details = {};
+
+    for (const field of Object.keys(err.errors)) {
+      details[field] = err.errors[field].message;
+    }
+
+    return res.status(400).json({
+      error: 'Validation failed',
+      details
+    });
   }
+
+  if (err.name === 'CastError') {
+    return res.status(400).json({
+      error: 'Invalid value'
+    });
+  }
+
+  if (err.code === 11000) {
+    return res.status(409).json({
+      error: 'Duplicate record'
+    });
+  }
+
+  if (err.status) {
+    return res.status(err.status).json({
+      error: err.message,
+      ...(err.details ? { details: err.details } : {})
+    });
+  }
+
   console.error(err);
-  res.status(500).json({ error: 'Something went wrong' });
+
+  return res.status(500).json({
+    error: 'Something went wrong'
+  });
 });
 
 async function startServer() {
   try {
     await mongoose.connect(MONGODB_URI);
+    await Author.init();
+    await Book.init();
     console.log('Connected to MongoDB');
     app.listen(PORT, () => {
       console.log(`Server listening on http://localhost:${PORT}`);
