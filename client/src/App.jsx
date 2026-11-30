@@ -5,6 +5,7 @@ import FilterBar from './components/FilterBar.jsx';
 import BookList from './components/BookList.jsx';
 import BookForm from './components/BookForm.jsx';
 import StatsPanel from './components/StatsPanel.jsx';
+import AuthorForm from './components/AuthorForm.jsx';
 
 const initialFilters = { q: '', genre: '', read: '', sort: '', order: 'asc' };
 
@@ -79,20 +80,18 @@ export default function App() {
         <StatsPanel stats={stats} error={statsError} />
       </section>
 
+      <AuthorForm authors={authors} onChange={refresh} />
+      
       <section>
-      <BookForm
-        key={editingBook === null ? 'new' : editingBook.id}
-        book={editingBook}
-        authors={authors}
-        onSubmit={editingBook === null ? handleCreate : handleReplace}
-        onCancel={() => setEditingBook(null)}
+        <BookForm
+          key={editingBook === null ? 'new' : editingBook.id}
+          book={editingBook}
+          authors={authors}
+          onSubmit={editingBook === null ? handleCreate : handleReplace}
+          onCancel={() => setEditingBook(null)}
         />
 
-{authorsError && (
-  <p role="alert" style={{ color: 'red' }}>
-    {authorsError}
-  </p>
-)}
+        {authorsError && ( <p role="alert" style={{ color: 'red' }}> {authorsError} </p> )}
       </section>
 
       <section>
