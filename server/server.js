@@ -1,14 +1,15 @@
 import express from 'express';
 import cors from 'cors';
-import {listBooks,findBook,createBook,replaceBook,removeBook}from './booksStore.js';
+import {listBooks,findBook,createBook,replaceBook,removeBook}from './bookStore.js';
 import {parseId,parseListQuery,pickBookFields,validateBook,isPlainObject}from './validate.js';
+import mongoose from 'mongoose';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
-
+const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/readinglist';
 const app = express();
 
-app.use(cors({ origin: CLIENT_ORIGIN }));
+app.use(cors({origin: CLIENT_ORIGIN,exposedHeaders: ['X-Total-Count']}));
 app.use(express.json());
 
 function compareBooks(sort, order) {
@@ -148,6 +149,17 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Server listening on http://localhost:${PORT} (allowed origin: ${CLIENT_ORIGIN})`);
-});
+async function startServer() {
+  try {
+    await mongoose.connect(MONGODB_URI);
+    console.log('Connected to MongoDB');
+    app.listen(PORT, () => {
+      console.log(`Server listening on http://localhost:${PORT}`);
+    });
+  } catch (error) {
+    console.error('MongoDB connection failed:', error.message);
+    process.exit(1);
+  }
+}
+
+startServer();

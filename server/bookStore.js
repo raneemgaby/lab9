@@ -3,7 +3,7 @@ const seed = [
   {id:2,title:'Dune', author:'Frank Herbert', year:1965, genre:'fiction', read:true, rating: 4},
   {id:3,title:'Sapiens', author:'Yuval Noah Harari', year:2011, genre:'history', read:true, rating:4},
   {id:4,title:'A Brief History of Time', author:'Stephen Hawking', year:1988, genre:'science', read: false, rating:null},
-  {id:5,title:'Atomic Habits', author:'James Clear', year:2018, genre:'non-fiction', read:rue, rating:4},
+  {id:5,title:'Atomic Habits', author:'James Clear', year:2018, genre:'non-fiction', read:true, rating:4},
   {id:6,title:'The Name of the Wind', author:'Patrick Rothfuss', year:2007, genre:'fantasy', read: false, rating:null},
   {id:7,title:'1984', author:'George Orwell', year:1949, genre:'fiction', read:false, rating:null},
   {id:8,title:'Cosmos', author:'Carl Sagan', year:1980, genre:'science', read:true, rating:5},
