@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import {listBooks,findBook,createBook,replaceBook,removeBook}from './bookStore.js';
-import {parseId,parseListQuery,pickBookFields,validateBook,isPlainObject}from './validate.js';
+import {isPlainObject}from './validate.js';
 import mongoose from 'mongoose';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
@@ -50,6 +50,46 @@ function pickAuthorFields(body) {
   }
   return fields;
 }
+async function findBookById(id) {
+  if (!isValidObjectId(id)) {
+    fail(400, 'Invalid book ID');
+  }
+
+  const book = await Book.findById(id);
+
+  if (!book) {
+    fail(404, 'Book not found');
+  }
+
+  return book;
+}
+
+function pickBookFields(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    fail(400, 'Request body must be a JSON object');
+  }
+
+  const fields = {};
+
+  const allowedFields = [ 'title', 'author', 'year', 'genre', 'read', 'rating', 'tags' ];
+
+  for (const key of allowedFields) {
+    if (Object.hasOwn(body, key)) {
+      fields[key] = body[key];
+    }
+  }
+  return fields;
+}
+
+async function checkBookAuthor(authorId) {
+  if (!isValidObjectId(authorId)) {
+    fail(400, 'Invalid author ID', { author: 'A valid author ID is required' });
+  }
+  const author = await Author.exists({ _id: authorId });
+  if (!author) {
+    fail(400, 'Author does not exist', { author: 'Author does not exist' });
+  }
+}
 
 app.get('/api/authors', async (req, res) => {
   const authors = await Author.find().sort({ name: 1 });
@@ -57,7 +97,6 @@ app.get('/api/authors', async (req, res) => {
 });
 app.get('/api/authors/:id', async (req, res) => {
   const author = await findAuthorById(req.params.id);
-
   res.json(author);
 });
 app.post('/api/authors', async (req, res) => {
@@ -92,7 +131,6 @@ app.get('/api/books', async (req, res) => {
   }
 
   const filter = {};
-
   if (genre !== undefined) {
     if (!genres.includes(genre)) {
       fail(400, 'Invalid genre');
@@ -104,7 +142,6 @@ app.get('/api/books', async (req, res) => {
     if (read !== 'true' && read !== 'false') {
       fail(400, 'Read must be true or false');
     }
-
     filter.read = read === 'true';
   }
 
@@ -112,7 +149,6 @@ app.get('/api/books', async (req, res) => {
     if (!isValidObjectId(author)) {
       fail(400, 'Invalid author ID');
     }
-
     filter.author = author;
   }
 
@@ -167,21 +203,17 @@ app.get('/api/books', async (req, res) => {
 });
 
 app.get('/api/stats', async (req, res) => {
-  const books = await listBooks();
-  const read = books.filter((b) => b.read).length;
-  const ratings = books.filter((b) => b.rating !== null).map((b) => b.rating);
-  const sum = ratings.reduce((total, r) => total + r, 0);
-  const byGenre = books.reduce(
-    (counts, b) => ({ ...counts, [b.genre]: (counts[b.genre] ?? 0) + 1 }),
-    {},
-  );
-  res.json({
-    total: books.length,
-    read,
-    unread: books.length - read,
-    averageRating: ratings.length > 0 ? Math.round((sum / ratings.length) * 100) / 100 : null,
-    byGenre,
-  });
+  const books = await Book.find();
+  const total = books.length;
+  const read = books.filter(book => book.read).length;
+  const unread = total - read;
+  const ratedBooks = books.filter( book => book.rating !== null && book.rating !== undefined );
+  const averageRating = ratedBooks.length === 0 ? null : Number( ( ratedBooks.reduce( (sum, book) => sum + book.rating, 0 ) / ratedBooks.length ).toFixed(1) );
+  const byGenre = {};
+  for (const book of books) {
+    byGenre[book.genre] = (byGenre[book.genre] || 0) + 1;
+  }
+  res.json({ total, read, unread, averageRating, byGenre });
 });
 
 app.get('/api/books/:id', async (req, res) => {
@@ -193,58 +225,34 @@ app.get('/api/books/:id', async (req, res) => {
 });
 
 app.post('/api/books', async (req, res) => {
-  if (!isPlainObject(req.body)) {
-    return res.status(400).json({ error: 'Request body must be a JSON object.' });
-  }
-  const { book: valid, error } = validateBook(pickBookFields(req.body));
-  if (error) return res.status(400).json({ error });
-  const result = await createBook(valid);
-  if (result.conflict) {
-    return res.status(409).json({ error: 'A book with the same title and author already exists.' });
-  }
-  res.status(201).location(`/api/books/${result.book.id}`).json(result.book);
+  const fields = pickBookFields(req.body);
+  const book = new Book(fields);
+  await book.validate();
+  await checkBookAuthor(book.author);
+  await book.save();
+  await book.populate('author', 'name');
+  res.status(201) .location(`/api/books/${book.id}`) .json(book);
 });
 
-app.put('/api/books/:id', async (req, res) => {
-  const id = parseId(req.params.id);
-  if (id === null) return res.status(400).json({ error: 'Book id must be a positive integer.' });
-  if (!isPlainObject(req.body)) {
-    return res.status(400).json({ error: 'Request body must be a JSON object.' });
-  }
-  const { book: valid, error } = validateBook(pickBookFields(req.body));
-  if (error) return res.status(400).json({ error });
-  const result = await replaceBook(id, valid);
-  if (result.notFound) return res.status(404).json({ error: `Book ${id} not found.` });
-  if (result.conflict) {
-    return res.status(409).json({ error: 'A book with the same title and author already exists.' });
-  }
-  res.json(result.book);
+app.get('/api/books/:id', async (req, res) => {
+  const book = await findBookById(req.params.id);
+  await book.populate('author', 'name');
+  res.json(book);
 });
-
 app.patch('/api/books/:id', async (req, res) => {
-  const id = parseId(req.params.id);
-  if (id === null) return res.status(400).json({ error: 'Book id must be a positive integer.' });
-  if (!isPlainObject(req.body)) {
-    return res.status(400).json({ error: 'Request body must be a JSON object.' });
-  }
-  const existing = await findBook(id);
-  if (!existing) return res.status(404).json({ error: `Book ${id} not found.` });
-  const merged = { ...existing, ...pickBookFields(req.body) };
-  const { book: valid, error } = validateBook(merged);
-  if (error) return res.status(400).json({ error });
-  const result = await replaceBook(id, valid);
-  if (result.notFound) return res.status(404).json({ error: `Book ${id} not found.` });
-  if (result.conflict) {
-    return res.status(409).json({ error: 'A book with the same title and author already exists.' });
-  }
-  res.json(result.book);
+  const book = await findBookById(req.params.id);
+  const fields = pickBookFields(req.body);
+  book.set(fields);
+  await book.validate();
+  await checkBookAuthor(book.author);
+  await book.save();
+  await book.populate('author', 'name');
+  res.json(book);
 });
 
 app.delete('/api/books/:id', async (req, res) => {
-  const id = parseId(req.params.id);
-  if (id === null) return res.status(400).json({ error: 'Book id must be a positive integer.' });
-  const deleted = await removeBook(id);
-  if (!deleted) return res.status(404).json({ error: `Book ${id} not found.` });
+  const book = await findBookById(req.params.id);
+  await book.deleteOne();
   res.status(204).end();
 });
 
