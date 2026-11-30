@@ -1,7 +1,5 @@
 import express from 'express';
 import cors from 'cors';
-import {listBooks,findBook,createBook,replaceBook,removeBook}from './bookStore.js';
-import {isPlainObject}from './validate.js';
 import mongoose from 'mongoose';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
@@ -39,7 +37,7 @@ async function findAuthorById(id) {
 }
 
 function pickAuthorFields(body) {
-  if (!isPlainObject(body)) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     fail(400, 'Request body must be a JSON object');
   }
   const fields = {};
@@ -50,6 +48,7 @@ function pickAuthorFields(body) {
   }
   return fields;
 }
+
 async function findBookById(id) {
   if (!isValidObjectId(id)) {
     fail(400, 'Invalid book ID');
