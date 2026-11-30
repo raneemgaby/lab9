@@ -5,6 +5,7 @@ import {parseId,parseListQuery,pickBookFields,validateBook,isPlainObject}from '.
 import mongoose from 'mongoose';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
+import { genres } from './models/shared.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -81,38 +82,88 @@ app.delete('/api/authors/:id', async (req, res) => {
   res.status(204).end();
 });
 
-function compareBooks(sort, order) {
-  const direction = order === 'desc' ? -1 : 1;
-  return (a, b) => {
-    if (sort === 'rating') {
-      // Unrated books always go last, whatever the order.
-      if (a.rating === null && b.rating === null) return a.id - b.id;
-      if (a.rating === null) return 1;
-      if (b.rating === null) return -1;
-    }
-    const diff =
-      sort === 'title' || sort === 'author'
-        ? a[sort].localeCompare(b[sort], undefined, { sensitivity: 'base' })
-        : a[sort] - b[sort];
-    return diff !== 0 ? diff * direction : a.id - b.id;
-  };
-}
-
 app.get('/api/books', async (req, res) => {
-  const { options, error } = parseListQuery(req.query);
-  if (error) return res.status(400).json({ error });
-  const all = await listBooks();
-  const filtered = all.filter(
-    (b) =>
-      (options.genre === undefined || b.genre === options.genre) &&
-      (options.read === undefined || b.read === options.read) &&
-      (options.q === undefined ||
-        b.title.toLowerCase().includes(options.q) ||
-        b.author.toLowerCase().includes(options.q)),
-  );
-  const sorted = [...filtered].sort(compareBooks(options.sort, options.order)); // sort a copy
-  const start = (options.page - 1) * options.limit;
-  res.json(sorted.slice(start, start + options.limit));
+  const { genre, read, author, tag, q, sort = 'createdAt', order = 'asc', limit = '10', page = '1'} = req.query;
+
+  for (const [key, value] of Object.entries(req.query)) {
+    if (typeof value !== 'string') {
+      fail(400, `Invalid or repeated query parameter: ${key}`);
+    }
+  }
+
+  const filter = {};
+
+  if (genre !== undefined) {
+    if (!genres.includes(genre)) {
+      fail(400, 'Invalid genre');
+    }
+    filter.genre = genre;
+  }
+
+  if (read !== undefined) {
+    if (read !== 'true' && read !== 'false') {
+      fail(400, 'Read must be true or false');
+    }
+
+    filter.read = read === 'true';
+  }
+
+  if (author !== undefined) {
+    if (!isValidObjectId(author)) {
+      fail(400, 'Invalid author ID');
+    }
+
+    filter.author = author;
+  }
+
+  if (tag !== undefined) {
+    const normalizedTag = tag.trim().toLowerCase();
+    if (!normalizedTag || normalizedTag.length > 20) {
+      fail(400, 'Invalid tag');
+    }
+    filter.tags = normalizedTag;
+  }
+
+  if (q !== undefined) {
+    if (!q.trim()) {
+      fail(400, 'Search must not be empty');
+    }
+    const escaped = q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&' );
+    filter.title = { $regex: escaped, $options: 'i' };
+  }
+
+  const allowedSorts = [ 'title', 'year', 'rating', 'createdAt' ];
+
+  if (!allowedSorts.includes(sort)) {
+    fail(400, 'Invalid sort field');
+  }
+
+  if (order !== 'asc' && order !== 'desc') {
+    fail(400, 'Order must be asc or desc');
+  }
+
+  const pageNumber = Number(page);
+  const limitNumber = Number(limit);
+
+  if ( !/^\d+$/.test(limit) || !Number.isInteger(limitNumber) || limitNumber < 1 || limitNumber > 50 ) {
+    fail(400, 'Limit must be an integer from 1 to 50');
+  }
+
+  if ( !/^\d+$/.test(page) || !Number.isSafeInteger(pageNumber) || pageNumber < 1 ) {
+    fail(400, 'Page must be a positive integer');
+  }
+
+  const direction = order === 'desc' ? -1 : 1;
+  const skip = (pageNumber - 1) * limitNumber;
+
+  if (!Number.isSafeInteger(skip)) {
+    fail(400, 'Page number is too large');
+  }
+
+  const [books, total] = await Promise.all([ Book.find(filter) .populate('author', 'name') .sort({ [sort]: direction, _id: 1 }) .skip(skip) .limit(limitNumber),Book.countDocuments(filter)]);
+
+  res.set('X-Total-Count', String(total));
+  res.json(books);
 });
 
 app.get('/api/stats', async (req, res) => {
