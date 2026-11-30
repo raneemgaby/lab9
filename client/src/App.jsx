@@ -7,7 +7,15 @@ import BookForm from './components/BookForm.jsx';
 import StatsPanel from './components/StatsPanel.jsx';
 import AuthorForm from './components/AuthorForm.jsx';
 
-const initialFilters = { q: '', genre: '', read: '', sort: '', order: 'asc' };
+const initialFilters = {
+  q: '',
+  genre: '',
+  read: '',
+  author: '',
+  tag: '',
+  sort: 'createdAt',
+  order: 'asc'
+};
 
 export default function App() {
   const[filters,setFilters]=useState(initialFilters);
@@ -65,23 +73,39 @@ export default function App() {
     setActionError('');
     refresh();
   }
+  async function handleToggleRead(book) {
+  try {
+    await handlePatch(book.id, {
+      read: !book.read,
+      rating: book.read ? null : book.rating
+    });
+  } catch (err) {
+    setActionError(err.message);
+  }
+}
   async function handleDelete(id) {
+  try {
     await api.deleteBook(id);
     setActionError('');
-    if (editingBook !== null && editingBook.id === id) setEditingBook(null);
+    if (editingBook !== null && editingBook.id === id) {
+      setEditingBook(null);
+    }
     refresh();
+  } catch (err) {
+    setActionError(err.message);
   }
+}
   return (
     <div className="app">
       <h1>Reading List</h1>
 
       <section>
         <h2>Statistics</h2>
-        <StatsPanel stats={stats} error={statsError} />
+       {statsError ? ( <p role="alert" style={{ color: 'red' }}> {statsError} </p> ) : ( <StatsPanel stats={stats} /> )}
       </section>
 
       <AuthorForm authors={authors} onChange={refresh} />
-      
+
       <section>
         <BookForm
           key={editingBook === null ? 'new' : editingBook.id}
@@ -96,18 +120,15 @@ export default function App() {
 
       <section>
         <h2>Books</h2>
-        <FilterBar filters={filters} onChange={setFilters} />
+        <FilterBar filters={filters} authors={authors} onChange={setFilters}/>
         {actionError && <p className="error" role="alert">{actionError}</p>}
-        <BookList
-          books={books}
-          loading={loading}
-          error={loadError}
-          onRetry={refresh}
-          onPatch={handlePatch}
-          onEdit={setEditingBook}
-          onDelete={handleDelete}
-          onError={setActionError}
-        />
+        {loading ? (<p>Loading books...</p>) : loadError ? (
+          <div>
+            <p role="alert" style={{ color: 'red' }}> {loadError} </p>
+            <button onClick={refresh}>Retry</button>
+          </div>
+        ) : (
+           <BookList books={books} onEdit={setEditingBook} onDelete={handleDelete} onToggleRead={handleToggleRead} /> )}
       </section>
     </div>
   );
