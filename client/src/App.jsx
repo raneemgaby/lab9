@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as api from './api/books.js';
+import * as authorsApi from './api/authors.js';
 import FilterBar from './components/FilterBar.jsx';
 import BookList from './components/BookList.jsx';
 import BookForm from './components/BookForm.jsx';
@@ -17,36 +18,34 @@ export default function App() {
   const[editingBook,setEditingBook]=useState(null);
   const[actionError,setActionError]=useState('');
   const[reloadCount,setReloadCount]=useState(0);
-
+  const [authors, setAuthors] = useState([]);
+  const [authorsError, setAuthorsError] = useState('');
+  
   function refresh() {
     setReloadCount((count) => count + 1);
   }
+
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setLoadError('');
-    api
-      .fetchBooks(filters, controller.signal)
-      .then((result) => { setBooks(result.data); setLoading(false); })
-      .catch((err) => {
-        if (api.isAbortError(err)) return; 
-        setLoadError(err.message);
-        setLoading(false);
-      });
+    api .fetchBooks(filters, controller.signal) .then((result) => { setBooks(result.data); setLoading(false); }) .catch((err) => { if (api.isAbortError(err)) return; setLoadError(err.message); setLoading(false);});
     return () => controller.abort(); 
   }, [filters, reloadCount]);
+
   useEffect(() => {
     const controller = new AbortController();
     setStatsError('');
-    api
-      .fetchStats(controller.signal)
-      .then(setStats)
-      .catch((err) => {
-        if (api.isAbortError(err)) return;
-        setStatsError(err.message);
-      });
-
+    api .fetchStats(controller.signal) .then(setStats) .catch((err) => { if (api.isAbortError(err)) return; setStatsError(err.message);});
     return () => controller.abort();
+  }, [reloadCount]);
+
+  useEffect(() => {
+  const controller = new AbortController();
+  setAuthorsError('');
+  authorsApi .fetchAuthors(controller.signal) .then(setAuthors) .catch(err => { if (api.isAbortError(err)) return;
+  setAuthorsError(err.message);});
+  return () => controller.abort();
   }, [reloadCount]);
 
   async function handleCreate(book) {
@@ -81,12 +80,19 @@ export default function App() {
       </section>
 
       <section>
-        <BookForm
-          key={editingBook === null ? 'new' : editingBook.id}
-          book={editingBook}
-          onSubmit={editingBook === null ? handleCreate : handleReplace}
-          onCancel={() => setEditingBook(null)}
+      <BookForm
+        key={editingBook === null ? 'new' : editingBook.id}
+        book={editingBook}
+        authors={authors}
+        onSubmit={editingBook === null ? handleCreate : handleReplace}
+        onCancel={() => setEditingBook(null)}
         />
+
+{authorsError && (
+  <p role="alert" style={{ color: 'red' }}>
+    {authorsError}
+  </p>
+)}
       </section>
 
       <section>
