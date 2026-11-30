@@ -1,0 +1,30 @@
+const base = import.meta.env.VITE_API_URL;
+
+if (!base) {
+  throw new Error('VITE_API_URL is not set');
+}
+
+export function isAbortError(err) {
+  return err.name === 'AbortError';
+}
+
+export async function request(path, options = {}) { const headers = options.body !== undefined ? { 'Content-Type': 'application/json' } : {};
+  let res;
+  try {
+    res = await fetch(`${base}${path}`, { ...options, headers });
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    throw new Error('Could not reach the server.');
+  }
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    const error = new Error( data?.error ?? `HTTP ${res.status}` );
+    error.status = res.status;
+    error.details = data?.details ?? {};
+    throw error;
+  }
+
+  const data = res.status === 204 ? null : await res.json();
+  return { data, total: Number(res.headers.get('X-Total-Count') || 0) };
+}

@@ -27,10 +27,7 @@ export default function App() {
     setLoadError('');
     api
       .fetchBooks(filters, controller.signal)
-      .then((data) => {
-        setBooks(data);
-        setLoading(false);
-      })
+      .then((result) => { setBooks(result.data); setLoading(false); })
       .catch((err) => {
         if (api.isAbortError(err)) return; 
         setLoadError(err.message);
