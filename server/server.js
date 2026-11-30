@@ -50,7 +50,7 @@ function pickAuthorFields(body) {
 }
 
 async function findBookById(id) {
-  if (!isValidObjectId(id)) {
+  if (!mongoose.isObjectIdOrHexString(id)) {
     fail(400, 'Invalid book ID');
   }
 
@@ -214,15 +214,28 @@ app.get('/api/stats', async (req, res) => {
   }
   res.json({ total, read, unread, averageRating, byGenre });
 });
+app.put('/api/books/:id', async (req, res) => {
+  const book = await findBookById(req.params.id);
+  const fields = pickBookFields(req.body);
 
-app.get('/api/books/:id', async (req, res) => {
-  const id = parseId(req.params.id);
-  if (id === null) return res.status(400).json({ error: 'Book id must be a positive integer.' });
-  const book = await findBook(id);
-  if (!book) return res.status(404).json({ error: `Book ${id} not found.` });
+  book.set({
+    title: fields.title,
+    author: fields.author,
+    year: fields.year,
+    genre: 'other',
+    read: false,
+    rating: null,
+    tags: [],
+    ...fields
+  });
+
+  await book.validate();
+  await checkBookAuthor(book.author);
+  await book.save();
+  await book.populate('author', 'name');
+
   res.json(book);
 });
-
 app.post('/api/books', async (req, res) => {
   const fields = pickBookFields(req.body);
   const book = new Book(fields);
