@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
+import bcrypt from 'bcrypt';
+import User from './models/User.js';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
 import { genres } from './models/shared.js';
@@ -89,6 +91,26 @@ async function checkBookAuthor(authorId) {
     fail(400, 'Author does not exist', { author: 'Author does not exist' });
   }
 }
+
+app.post('/api/auth/register', async (req, res) => {
+  const { email, password } = req.body ?? {};
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    fail(400, 'Email and password must be strings');
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    fail(400, 'Invalid email format');
+  }
+  if (password.length < 8) {
+    fail(400, 'Password must contain at least 8 characters');
+  }
+  if (Buffer.byteLength(password, 'utf8') > 72) {
+    fail(400, 'Password must not exceed 72 bytes');
+  }
+  const passwordHash = await bcrypt.hash(password, 12);
+  const user = await User.create({ email: normalizedEmail, passwordHash, role: 'user' });
+  res.status(201).json(user);
+});
 
 app.get('/api/authors', async (req, res) => {
   const authors = await Author.find().sort({ name: 1 });
@@ -332,6 +354,7 @@ async function startServer() {
     await mongoose.connect(MONGODB_URI);
     await Author.init();
     await Book.init();
+    await User.init();
     console.log('Connected to MongoDB');
     app.listen(PORT, () => {
       console.log(`Server listening on http://localhost:${PORT}`);
