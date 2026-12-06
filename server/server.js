@@ -9,6 +9,7 @@ import Book from './models/Book.js';
 import { genres } from './models/shared.js';
 import { requireAuth, requireRole } from './middleware/auth.js';
 import { requestLogger } from './middleware/requestLogger.js';
+import { validateId } from './middleware/validateId.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -37,16 +38,10 @@ function fail(status, message, details) {
   throw error;
 }
 async function findAuthorById(id) {
-  if (!isValidObjectId(id)) {
-    fail(400, 'Invalid author ID');
-  }
-
   const author = await Author.findById(id);
-
   if (!author) {
     fail(404, 'Author not found');
   }
-
   return author;
 }
 
@@ -64,16 +59,10 @@ function pickAuthorFields(body) {
 }
 
 async function findBookById(id) {
-  if (!mongoose.isObjectIdOrHexString(id)) {
-    fail(400, 'Invalid book ID');
-  }
-
   const book = await Book.findById(id);
-
   if (!book) {
     fail(404, 'Book not found');
   }
-
   return book;
 }
 
@@ -153,7 +142,7 @@ app.get('/api/authors', async (req, res) => {
   const authors = await Author.find().sort({ name: 1 });
   res.json(authors);
 });
-app.get('/api/authors/:id', async (req, res) => {
+app.get('/api/authors/:id', validateId, async (req, res) => {
   const author = await findAuthorById(req.params.id);
   res.json(author);
 });
@@ -162,14 +151,14 @@ app.post('/api/authors', async (req, res) => {
   const author = await Author.create(fields);
   res.status(201).location(`/api/authors/${author.id}`).json(author);
 });
-app.patch('/api/authors/:id', requireRole('admin'), async (req, res) => {
+app.patch('/api/authors/:id', requireRole('admin'), validateId, async (req, res) => {
   const author = await findAuthorById(req.params.id);
   const fields = pickAuthorFields(req.body);
   author.set(fields);
   await author.save();
   res.json(author);
 });
-app.delete('/api/authors/:id', requireRole('admin'), async (req, res) => {
+app.delete('/api/authors/:id', requireRole('admin'), validateId, async (req, res) => {
   const author = await findAuthorById(req.params.id);
   const hasBooks = await Book.exists({author: author._id});
   if (hasBooks) {
@@ -273,7 +262,7 @@ app.get('/api/stats', async (req, res) => {
   }
   res.json({ total, read, unread, averageRating, byGenre });
 });
-app.put('/api/books/:id', async (req, res) => {
+app.put('/api/books/:id', validateId, async (req, res) => {
   const book = await findBookById(req.params.id);
   const fields = pickBookFields(req.body);
 
@@ -297,7 +286,10 @@ app.put('/api/books/:id', async (req, res) => {
 });
 app.post('/api/books', async (req, res) => {
   const fields = pickBookFields(req.body);
-  const book = new Book(fields);
+  const book = await Book.create({
+  ...fields,
+  owner: req.user._id
+});
   await book.validate();
   await checkBookAuthor(book.author);
   await book.save();
@@ -305,12 +297,12 @@ app.post('/api/books', async (req, res) => {
   res.status(201) .location(`/api/books/${book.id}`) .json(book);
 });
 
-app.get('/api/books/:id', async (req, res) => {
+app.get('/api/books/:id', validateId, async (req, res) => {
   const book = await findBookById(req.params.id);
   await book.populate('author', 'name');
   res.json(book);
 });
-app.patch('/api/books/:id', async (req, res) => {
+app.patch('/api/books/:id', validateId, async (req, res) => {
   const book = await findBookById(req.params.id);
   const fields = pickBookFields(req.body);
   book.set(fields);
@@ -321,7 +313,7 @@ app.patch('/api/books/:id', async (req, res) => {
   res.json(book);
 });
 
-app.delete('/api/books/:id', async (req, res) => {
+app.delete('/api/books/:id', validateId, async (req, res) => {
   const book = await findBookById(req.params.id);
   await book.deleteOne();
   res.status(204).end();

@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { genres, transformDocument } from './shared.js';
 
 const bookSchema = new mongoose.Schema({
+  owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   title: {type: String,required: true,trim: true,minlength: 1,maxlength: 100},
   author: {type: mongoose.Schema.Types.ObjectId,ref: 'Author',required: true},
   year: {type: Number,required: true,min: 1000,max: new Date().getFullYear(),validate: {validator: Number.isInteger,message: 'Year must be an integer'}},
@@ -12,7 +13,7 @@ const bookSchema = new mongoose.Schema({
 
 }, {timestamps:true, strict:true,toJSON: {transform: transformDocument}});
 
-bookSchema.index({title: 1, author: 1} ,{unique:true, collation:{locale:'en', strength:2 }});
+bookSchema.index( { owner: 1, title: 1, author: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } } );
 const Book = mongoose.model('Book', bookSchema);
 
 export default Book;
