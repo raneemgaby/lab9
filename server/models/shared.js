@@ -5,6 +5,6 @@ export function transformDocument(document, returnedObject) {
 
   delete returnedObject._id;
   delete returnedObject.__v;
-
+  delete returnedObject.passwordHash;
   return returnedObject;
 }
