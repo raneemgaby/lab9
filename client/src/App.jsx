@@ -1,159 +1,70 @@
 import { useEffect, useState } from 'react';
-import * as api from './api/books.js';
-import * as authorsApi from './api/authors.js';
-import FilterBar from './components/FilterBar.jsx';
-import BookList from './components/BookList.jsx';
-import BookForm from './components/BookForm.jsx';
-import StatsPanel from './components/StatsPanel.jsx';
-import AuthorForm from './components/AuthorForm.jsx';
-import Pagination from './components/Pagination.jsx';
-
-const initialFilters = {
-  q: '',
-  genre: '',
-  read: '',
-  author: '',
-  tag: '',
-  sort: 'createdAt',
-  order: 'asc',
-  page: 1,
-  limit: 10
-};
+import ReadingList from './ReadingList.jsx';
+import AuthForm from './components/AuthForm.jsx';
+import { getMe } from './api/auth.js';
+import { getToken, removeToken } from './api/token.js';
+import { setUnauthorizedHandler } from './api/request.js';
 
 export default function App() {
-  const[filters,setFilters]=useState(initialFilters);
-  const[books,setBooks]=useState([]);
-  const [total, setTotal] = useState(0);
-  const[loading,setLoading]=useState(true);
-  const[loadError,setLoadError]=useState('');
-  const[stats,setStats] =useState(null);
-  const[statsError,setStatsError]=useState('');
-  const[editingBook,setEditingBook]=useState(null);
-  const[actionError,setActionError]=useState('');
-  const[reloadCount,setReloadCount]=useState(0);
-  const [authors, setAuthors] = useState([]);
-  const [authorsError, setAuthorsError] = useState('');
-  
-  function refresh() {
-    setReloadCount((count) => count + 1);
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  function handleLogout() {
+    removeToken();
+    setUser(null);
   }
 
   useEffect(() => {
-  const controller = new AbortController();
+    let active = true;
+    setUnauthorizedHandler(handleLogout);
 
-  setLoading(true);
-  setLoadError('');
-
-  api.fetchBooks(filters, controller.signal).then(result => {
-      if (controller.signal.aborted) return;
-      const lastPage = Math.max(1,Math.ceil(result.total / filters.limit));
-      if (filters.page > lastPage) {
-        setFilters(previous => ({...previous,page: lastPage}));
+    async function checkSession() {
+      if (!getToken()) {
+        if (active) setLoading(false);
         return;
       }
 
-      setBooks(result.data);
-      setTotal(result.total);
-      setLoading(false);
-    }).catch(err => {
-      if (api.isAbortError(err)) return;
-      setLoadError(err.message);
-      setLoading(false);
-    });
-
-  return () => controller.abort();
-}, [filters, reloadCount]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setStatsError('');
-    api .fetchStats(controller.signal) .then(setStats) .catch((err) => { if (api.isAbortError(err)) return; setStatsError(err.message);});
-    return () => controller.abort();
-  }, [reloadCount]);
-
-  useEffect(() => {
-  const controller = new AbortController();
-  setAuthorsError('');
-  authorsApi .fetchAuthors(controller.signal) .then(setAuthors) .catch(err => { if (api.isAbortError(err)) return;
-  setAuthorsError(err.message);});
-  return () => controller.abort();
-  }, [reloadCount]);
-
-  async function handleCreate(book) {
-    await api.createBook(book);
-    setActionError('');
-    refresh();
-  }
-  async function handleReplace(book) {
-    await api.replaceBook(editingBook.id, book);
-    setActionError('');
-    setEditingBook(null);
-    refresh();
-  }
-  async function handlePatch(id, changes) {
-    await api.patchBook(id, changes);
-    setActionError('');
-    refresh();
-  }
-  async function handleToggleRead(book) {
-  try {
-    await handlePatch(book.id, {
-      read: !book.read,
-      rating: book.read ? null : book.rating
-    });
-  } catch (err) {
-    setActionError(err.message);
-  }
-}
-  async function handleDelete(id) {
-  try {
-    await api.deleteBook(id);
-    setActionError('');
-    if (editingBook !== null && editingBook.id === id) {
-      setEditingBook(null);
+      try {
+        const currentUser = await getMe();
+        if (active) {
+          setUser(currentUser);
+        }
+      } catch {
+        if (active) {
+          handleLogout();
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
     }
-    refresh();
-  } catch (err) {
-    setActionError(err.message);
+    checkSession();
+    return () => { active = false; setUnauthorizedHandler(() => {}); };
+  }, []);
+
+  function handleLogin(currentUser) {
+    setUser(currentUser);
   }
-}
+
+  if (loading) {
+    return <p>Loading...</p>;
+  }
+  if (!user) {
+    return <AuthForm onLogin={handleLogin} />;
+  }
+
   return (
-    <div className="app">
-      <h1>Reading List</h1>
+    <>
+      <header className="auth-header">
+        <div>
+          <strong>{user.email}</strong>
+          <span> ({user.role})</span>
+        </div>
 
-      <section>
-        <h2>Statistics</h2>
-       {statsError ? ( <p role="alert" style={{ color: 'red' }}> {statsError} </p> ) : ( <StatsPanel stats={stats} /> )}
-      </section>
-
-      <AuthorForm authors={authors} onChange={refresh} />
-
-      <section>
-        <BookForm
-          key={editingBook === null ? 'new' : editingBook.id}
-          book={editingBook}
-          authors={authors}
-          onSubmit={editingBook === null ? handleCreate : handleReplace}
-          onCancel={() => setEditingBook(null)}
-        />
-
-        {authorsError && ( <p role="alert" style={{ color: 'red' }}> {authorsError} </p> )}
-      </section>
-
-      <section>
-        <h2>Books</h2>
-        <FilterBar filters={filters} authors={authors} onChange={setFilters}/>
-        {actionError && <p className="error" role="alert">{actionError}</p>}
-        {loading ? (<p>Loading books...</p>) : loadError ? (
-          <div>
-            <p role="alert" style={{ color: 'red' }}> {loadError} </p>
-            <button onClick={refresh}>Retry</button>
-          </div>
-        ) : (
-           <BookList books={books} onEdit={setEditingBook} onDelete={handleDelete} onToggleRead={handleToggleRead} /> )}
-           {!loading && !loadError && ( <Pagination page={filters.page} limit={filters.limit} total={total} onChange={changes => setFilters(previous => ({ ...previous, ...changes })) } /> )}      
-      </section>
-    </div>
+        <button onClick={handleLogout}> Logout </button>
+      </header>
+      <ReadingList user={user} />
+    </>
   );
 }
-
