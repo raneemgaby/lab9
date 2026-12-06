@@ -7,6 +7,7 @@ import User from './models/User.js';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
 import { genres } from './models/shared.js';
+import { requireAuth } from './middleware/auth.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -138,6 +139,13 @@ app.post('/api/auth/login', async (req, res) => {
   res.status(200).json({ token, user }); 
 });
 
+app.get('/api/me', requireAuth, (req, res) => {
+  res.json(req.user);
+});
+
+app.use('/api/authors', requireAuth);
+app.use('/api/books', requireAuth);
+app.use('/api/stats', requireAuth);
 
 app.get('/api/authors', async (req, res) => {
   const authors = await Author.find().sort({ name: 1 });
