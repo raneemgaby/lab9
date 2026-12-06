@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
 import User from './models/User.js';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
@@ -10,7 +11,15 @@ import { genres } from './models/shared.js';
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/readinglist';
+const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1h';
 const app = express();
+
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  console.error('JWT_SECRET must contain at least 32 characters');
+  process.exit(1);
+}
+const dummyHash = await bcrypt.hash('dummy-password', 12);
 
 app.use(cors({origin: CLIENT_ORIGIN,exposedHeaders: ['X-Total-Count']}));
 app.use(express.json());
@@ -111,6 +120,24 @@ app.post('/api/auth/register', async (req, res) => {
   const user = await User.create({ email: normalizedEmail, passwordHash, role: 'user' });
   res.status(201).json(user);
 });
+
+
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body ?? {};
+
+  if ( typeof email !== 'string' || typeof password !== 'string' ) {
+    fail(400, 'Email and password must be strings');
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash');
+  const passwordMatches = await bcrypt.compare( password, user ? user.passwordHash : dummyHash );
+  if (!user || !passwordMatches || Buffer.byteLength(password, 'utf8') > 72) { res.set('WWW-Authenticate', 'Bearer');
+    return res.status(401).json({ error: 'Invalid email or password' });
+  }
+  const token = jwt.sign( { sub: user.id, role: user.role }, JWT_SECRET, { algorithm: 'HS256', expiresIn: JWT_EXPIRES_IN } );
+  res.status(200).json({ token, user }); 
+});
+
 
 app.get('/api/authors', async (req, res) => {
   const authors = await Author.find().sort({ name: 1 });
