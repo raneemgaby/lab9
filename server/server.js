@@ -58,8 +58,8 @@ function pickAuthorFields(body) {
   return fields;
 }
 
-async function findBookById(id) {
-  const book = await Book.findById(id);
+async function findBookById(id, user) {
+  const book = await Book.findOne({ _id: id, owner: user._id });
   if (!book) {
     fail(404, 'Book not found');
   }
@@ -176,9 +176,7 @@ app.get('/api/books', async (req, res) => {
       fail(400, `Invalid or repeated query parameter: ${key}`);
     }
   }
-
-  const filter = {};
-  if (genre !== undefined) {
+    const filter = { owner: req.user._id };  if (genre !== undefined) {
     if (!genres.includes(genre)) {
       fail(400, 'Invalid genre');
     }
@@ -250,8 +248,7 @@ app.get('/api/books', async (req, res) => {
 });
 
 app.get('/api/stats', async (req, res) => {
-  const books = await Book.find();
-  const total = books.length;
+  const books = await Book.find({ owner: req.user._id });  const total = books.length;
   const read = books.filter(book => book.read).length;
   const unread = total - read;
   const ratedBooks = books.filter( book => book.rating !== null && book.rating !== undefined );
@@ -263,7 +260,7 @@ app.get('/api/stats', async (req, res) => {
   res.json({ total, read, unread, averageRating, byGenre });
 });
 app.put('/api/books/:id', validateId, async (req, res) => {
-  const book = await findBookById(req.params.id);
+  const book = await yId(req.params.id);
   const fields = pickBookFields(req.body);
 
   book.set({
@@ -285,7 +282,7 @@ app.put('/api/books/:id', validateId, async (req, res) => {
   res.json(book);
 });
 app.post('/api/books', async (req, res) => {
-  const fields = pickBookFields(req.body);
+  const fields = pickBookFields(req.body);findBookB
   const book = await Book.create({
   ...fields,
   owner: req.user._id
@@ -298,12 +295,12 @@ app.post('/api/books', async (req, res) => {
 });
 
 app.get('/api/books/:id', validateId, async (req, res) => {
-  const book = await findBookById(req.params.id);
+  const book = await findBookById(req.params.id, req.user)
   await book.populate('author', 'name');
   res.json(book);
 });
 app.patch('/api/books/:id', validateId, async (req, res) => {
-  const book = await findBookById(req.params.id);
+  const book = await findBookById(req.params.id, req.user);
   const fields = pickBookFields(req.body);
   book.set(fields);
   await book.validate();
@@ -314,7 +311,7 @@ app.patch('/api/books/:id', validateId, async (req, res) => {
 });
 
 app.delete('/api/books/:id', validateId, async (req, res) => {
-  const book = await findBookById(req.params.id);
+  const book = await findBookById(req.params.id, req.user);
   await book.deleteOne();
   res.status(204).end();
 });
