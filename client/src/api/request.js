@@ -1,3 +1,5 @@
+import { getToken } from './token.js';
+
 const base = import.meta.env.VITE_API_URL;
 
 if (!base) {
@@ -8,8 +10,21 @@ export function isAbortError(err) {
   return err.name === 'AbortError';
 }
 
-export async function request(path, options = {}) { const headers = options.body !== undefined ? { 'Content-Type': 'application/json' } : {};
+export async function request(path, options = {}) {
+  const headers = new Headers(options.headers);
+
+  if (options.body !== undefined) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const token = getToken();
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
   let res;
+
   try {
     res = await fetch(`${base}${path}`, { ...options, headers });
   } catch (err) {
