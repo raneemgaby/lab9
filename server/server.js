@@ -8,6 +8,7 @@ import Author from './models/Author.js';
 import Book from './models/Book.js';
 import { genres } from './models/shared.js';
 import { requireAuth, requireRole } from './middleware/auth.js';
+import { requestLogger } from './middleware/requestLogger.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -22,6 +23,7 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 }
 const dummyHash = await bcrypt.hash('dummy-password', 12);
 
+app.use(requestLogger);
 app.use(cors({origin: CLIENT_ORIGIN,exposedHeaders: ['X-Total-Count']}));
 app.use(express.json());
 
