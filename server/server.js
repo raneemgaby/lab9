@@ -7,7 +7,7 @@ import User from './models/User.js';
 import Author from './models/Author.js';
 import Book from './models/Book.js';
 import { genres } from './models/shared.js';
-import { requireAuth } from './middleware/auth.js';
+import { requireAuth, requireRole } from './middleware/auth.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
@@ -160,14 +160,14 @@ app.post('/api/authors', async (req, res) => {
   const author = await Author.create(fields);
   res.status(201).location(`/api/authors/${author.id}`).json(author);
 });
-app.patch('/api/authors/:id', async (req, res) => {
+app.patch('/api/authors/:id', requireRole('admin'), async (req, res) => {
   const author = await findAuthorById(req.params.id);
   const fields = pickAuthorFields(req.body);
   author.set(fields);
   await author.save();
   res.json(author);
 });
-app.delete('/api/authors/:id', async (req, res) => {
+app.delete('/api/authors/:id', requireRole('admin'), async (req, res) => {
   const author = await findAuthorById(req.params.id);
   const hasBooks = await Book.exists({author: author._id});
   if (hasBooks) {
