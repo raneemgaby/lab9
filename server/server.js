@@ -26,6 +26,7 @@ const dummyHash = await bcrypt.hash('dummy-password', 12);
 
 app.use(requestLogger);
 app.use(cors({origin: CLIENT_ORIGIN,exposedHeaders: ['X-Total-Count']}));
+
 app.use(express.json());
 
 function isValidObjectId(id) {
@@ -127,7 +128,6 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(401).json({ error: 'Invalid email or password' });
   }
   const token = jwt.sign( { sub: user.id, role: user.role }, JWT_SECRET, { algorithm: 'HS256', expiresIn: JWT_EXPIRES_IN } );
-  res.status(200).json({ token, user }); 
 });
 
 app.get('/api/me', requireAuth, (req, res) => {
@@ -137,7 +137,6 @@ app.get('/api/me', requireAuth, (req, res) => {
 app.use('/api/authors', requireAuth);
 app.use('/api/books', requireAuth);
 app.use('/api/stats', requireAuth);
-
 app.get('/api/authors', async (req, res) => {
   const authors = await Author.find().sort({ name: 1 });
   res.json(authors);
@@ -260,20 +259,9 @@ app.get('/api/stats', async (req, res) => {
   res.json({ total, read, unread, averageRating, byGenre });
 });
 app.put('/api/books/:id', validateId, async (req, res) => {
-  const book = await yId(req.params.id);
+  const book = await findBookById(req.params.id, req.user);
   const fields = pickBookFields(req.body);
-
-  book.set({
-    title: fields.title,
-    author: fields.author,
-    year: fields.year,
-    genre: 'other',
-    read: false,
-    rating: null,
-    tags: [],
-    ...fields
-  });
-
+  book.set({ title: fields.title, author: fields.author, year: fields.year, genre: 'other', read: false, rating: null, tags: [], ...fields });
   await book.validate();
   await checkBookAuthor(book.author);
   await book.save();
@@ -282,11 +270,8 @@ app.put('/api/books/:id', validateId, async (req, res) => {
   res.json(book);
 });
 app.post('/api/books', async (req, res) => {
-  const fields = pickBookFields(req.body);findBookB
-  const book = await Book.create({
-  ...fields,
-  owner: req.user._id
-});
+  const fields = pickBookFields(req.body);
+  const book = new Book({ ...fields, owner: req.user._id });
   await book.validate();
   await checkBookAuthor(book.author);
   await book.save();
@@ -331,9 +316,7 @@ app.use((err, req, res, next) => {
   }
 
   if (err.type === 'entity.parse.failed') {
-    return res.status(400).json({
-      error: 'Request body is not valid JSON'
-    });
+    return res.status(400).json({ error: 'Request body is not valid JSON' });
   }
 
   if (err.name === 'ValidationError') {
@@ -343,36 +326,23 @@ app.use((err, req, res, next) => {
       details[field] = err.errors[field].message;
     }
 
-    return res.status(400).json({
-      error: 'Validation failed',
-      details
-    });
+    return res.status(400).json({ error: 'Validation failed', details });
   }
 
   if (err.name === 'CastError') {
-    return res.status(400).json({
-      error: 'Invalid value'
-    });
+    return res.status(400).json({ error: 'Invalid value' });
   }
 
   if (err.code === 11000) {
-    return res.status(409).json({
-      error: 'Duplicate record'
-    });
+    return res.status(409).json({ error: 'Duplicate record' });
   }
 
   if (err.status) {
-    return res.status(err.status).json({
-      error: err.message,
-      ...(err.details ? { details: err.details } : {})
-    });
+    return res.status(err.status).json({ error: err.message, ...(err.details ? { details: err.details } : {}) });
   }
 
   console.error(err);
-
-  return res.status(500).json({
-    error: 'Something went wrong'
-  });
+  return res.status(500).json({ error: 'Something went wrong' });
 });
 
 async function startServer() {
